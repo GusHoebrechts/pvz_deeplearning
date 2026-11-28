@@ -11,5 +11,5 @@ class Pea(Projectile):
     def _attack_zombies(self, zombies, scene): # Pea hits the first zombie and dies
         # Zombie that is the most on the left
         zombie_hit = min(zombies, key = lambda z: (z.pos, z._offset)) 
-        scene.damage_zombie(zombie_hit, self._attack)
+        scene.damage_zombie(zombie_hit, self._attack, reward_hit=True)
         self.hp = 0 # The projectile dies

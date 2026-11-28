@@ -67,6 +67,7 @@ class PVZEnv_V1(gym.Env):
             reward += self._scene.score
         ob = self._get_obs()
         terminated = self._scene.lives <= 0
+        reward = float(np.clip(reward, -10.0, 10.0))
         self._reward = reward
         return ob, reward, terminated, False, {}
     

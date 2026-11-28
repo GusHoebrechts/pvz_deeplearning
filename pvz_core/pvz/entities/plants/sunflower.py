@@ -28,7 +28,7 @@ class Sunflower(Plant):
     
     def step(self, scene):
         if self.production_cooldown <= 0:
-            scene.sun += self.PRODUCTION
+            scene.collect_sun(self.PRODUCTION)
             self.production_cooldown = self.PRODUCTION_COOLDOWN * config.FPS - 1
         else:
             self.production_cooldown -= 1

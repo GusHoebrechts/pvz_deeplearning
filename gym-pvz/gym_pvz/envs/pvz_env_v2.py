@@ -73,6 +73,7 @@ class PVZEnv_V2(gym.Env):
             reward += self._scene.score
         ob = self._get_obs()
         episode_over = (episode_over) or (self._scene.lives <= 0)
+        reward = float(np.clip(reward, -10.0, 10.0))
         self._reward = reward
         terminated = episode_over
         truncated = False
@@ -160,13 +161,47 @@ class PVZEnv_V2(gym.Env):
                     plant.lane == lane and plant.pos == pos and bool(plant)
                     for plant in self._scene.plants
                 )
-                move.apply_move(self._scene, replace=True)
                 reward = -config.PLANT_REPLACEMENT_PENALTY * removed_plants
-                if plant_name in ("peashooter", "potatomine") and any(
-                    zombie.lane == lane and bool(zombie)
+                lane_zombies = [
+                    zombie
                     for zombie in self._scene.zombies
-                ):
-                    reward += config.PLANT_OFFENSIVE_ZOMBIE_BONUS
+                    if zombie.lane == lane and bool(zombie)
+                ]
+                lane_has_peashooter = any(
+                    isinstance(plant, Peashooter)
+                    and plant.lane == lane
+                    and bool(plant)
+                    and (plant.lane, plant.pos) != (lane, pos)
+                    for plant in self._scene.plants
+                )
+                if plant_name == "sunflower":
+                    sunflower_count = sum(
+                        isinstance(plant, Sunflower) and bool(plant)
+                        for plant in self._scene.plants
+                    )
+                    if sunflower_count < config.MAX_REWARDED_SUNFLOWERS:
+                        reward += config.PLANT_SUNFLOWER_BONUS
+                    if pos <= 1:
+                        reward += config.SUNFLOWER_BACKLINE_BONUS
+                    elif pos >= 4:
+                        reward += config.SUNFLOWER_FORWARD_PENALTY
+                elif plant_name == "peashooter":
+                    if 1 <= pos <= 3:
+                        reward += config.PEASHOOTER_MIDLINE_BONUS
+                    if lane_zombies and not lane_has_peashooter:
+                        reward += config.LANE_DEFENSE_BONUS
+                elif plant_name == "wall-nut" and 5 <= pos <= 7:
+                    if any(zombie.pos > pos for zombie in lane_zombies):
+                        reward += config.WALLNUT_FRONTLINE_BONUS
+                    elif not lane_zombies:
+                        reward += config.WALLNUT_EMPTY_LANE_PENALTY
+                elif plant_name == "potatomine":
+                    if (
+                        not lane_has_peashooter
+                        and any(zombie.pos - pos >= 3 for zombie in lane_zombies)
+                    ):
+                        reward += config.POTATO_MINE_ARMING_BONUS
+                move.apply_move(self._scene, replace=True)
                 return reward
             # else:
             #     print("made a wrong move??")

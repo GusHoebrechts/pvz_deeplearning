@@ -29,7 +29,6 @@ class Scene:
         self._damage_reward = 0
         self.lives = 1 # hp of the player (lives = 0: lossed battle)
         self._death_penalty_applied = False
-        self._frame_limit_rewarded = False
 
         self._render_info = [{"zombies": [[] for _ in range(config.N_LANES)], "plants": [[] for _ in range(config.N_LANES)], 
                             "projectiles": [[] for _ in range(config.N_LANES)], "sun": self.sun,
@@ -38,7 +37,6 @@ class Scene:
 
     def step(self, additional_reward=0):
         self._damage_reward = 0
-        lives_before_step = self.lives
         zombie_entry_penalty = 0
         for plant in self.plants:
             plant.step(self)
@@ -54,30 +52,22 @@ class Scene:
             projectile.step(self)
         
         self._chrono += 1
+        self._timed_events()
         self.score = (
             additional_reward
             + self._damage_reward
-            + config.SCORE_ALIVE_MOWER * self.grid._mowers.sum()
+            + (config.STEP_SURVIVAL if self.lives > 0 else 0)
             - zombie_entry_penalty
         )
 
         self._zombie_spawner.spawn(self)
         self._remove_dead_objects()
-        lives_lost = lives_before_step - self.lives
-        if lives_lost > 0 and not self._death_penalty_applied:
-            self.score -= config.DEATH_PENALTY
+        if self.lives <= 0 and not self._death_penalty_applied:
+            self.score += config.GAME_OVER_PENALTY
             self._death_penalty_applied = True
-        if (
-            self._chrono > config.MAX_FRAMES
-            and self.lives > 0
-            and not self._frame_limit_rewarded
-        ):
-            self.score += config.SURVIVAL
-            self._frame_limit_rewarded = True
-        self._timed_events()
-
         self._timer -= 1
 
+        self.score = float(np.clip(self.score, -10.0, 10.0))
         self.total_score += self.score
         self._render_info.append(self._render_get_info())
 
@@ -85,26 +75,23 @@ class Scene:
         if self.lives > 0:
             self.score += config.SURVIVAL
 
+    def award_reward(self, amount):
+        self._damage_reward += amount
+
     def add_zombie(self, zombie):
         self.zombies.append(zombie)
         self.grid.zombie_entrance(zombie.lane)
 
-    def damage_zombie(self, zombie, amount):
+    def damage_zombie(self, zombie, amount, reward_hit=False):
         damage = min(max(amount, 0), max(zombie.hp, 0))
         if damage <= 0:
             return 0
 
-        reward_max_hp = getattr(zombie, "_reward_max_hp", zombie.MAX_HP)
         zombie.hp -= damage
-        if reward_max_hp > 0:
-            zombie._reward_damage_taken += damage
-            reward_total = round(
-                zombie.SCORE
-                * min(zombie._reward_damage_taken, reward_max_hp)
-                / reward_max_hp
-            )
-            self._damage_reward += reward_total - zombie._damage_reward_paid
-            zombie._damage_reward_paid = reward_total
+        if reward_hit:
+            self.award_reward(config.DAMAGE_DEALT_PER_HIT)
+        if zombie.hp <= 0:
+            self.award_reward(zombie.SCORE)
         return damage
 
     def zombie_reach(self, lane):
@@ -112,6 +99,7 @@ class Scene:
         if self.grid.is_mower(lane):
             self.grid.remove_mower(lane)
             self.projectiles.append(Mower(lane))
+            self.award_reward(config.LAWNMOWER_USED_PENALTY)
         else:
             self.lives -= 1
 
@@ -146,8 +134,12 @@ class Scene:
             self.plant_cooldowns[plant] = max(0, self.plant_cooldowns[plant] - 1)
         
         if self._timer <= 0:
-            self.sun += config.NATURAL_SUN_PRODUCTION
+            self.collect_sun(config.NATURAL_SUN_PRODUCTION)
             self._timer = config.NATURAL_SUN_PRODUCTION_COOLDOWN * config.FPS - 1
+
+    def collect_sun(self, amount):
+        self.sun += amount
+        self.award_reward(config.SUN_COLLECTED)
     
     def _render_get_info(self):
         info = {"zombies": [[] for _ in range(config.N_LANES)], "plants": [[] for _ in range(config.N_LANES)], 

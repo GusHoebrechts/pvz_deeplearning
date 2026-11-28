@@ -44,8 +44,12 @@ per tile (0 = unarmed, 1 = ready to explode), and the zombie count on each tile
 alongside the total zombie HP there. These additions change the observation
 shape, so previously trained models must be retrained.
 
-Configured zombie scores are awarded gradually in proportion to actual HP
-damage, rather than as an additional bonus on death.
+Rewards are normalized to roughly `[-10, 10]`: zombie damage from peas,
+type-based kill bonuses, sun production, survival, and plant placement provide
+small, distinct signals. Placement rewards favor backline sunflowers, midline
+peashooters, and properly positioned frontline defenses. Lawn-mower use and
+game over are penalized; each environment reward is clipped to the normalized
+range.
 
 During training, press `P` to pause, `R` to resume, or press `Q` followed by
 `Y` to stop without saving a resumable checkpoint. These controls require an

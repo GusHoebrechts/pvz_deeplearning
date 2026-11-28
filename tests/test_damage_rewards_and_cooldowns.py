@@ -8,6 +8,8 @@ from gym_pvz.envs.pvz_env_v2 import PVZEnv_V2
 from pvz import Scene, config
 from a2c_masking import A2CMaskWrapper
 from pvz.entities.plants.potatomine import Potatomine
+from pvz.entities.plants.peashooter import Peashooter
+from pvz.entities.plants.sunflower import Sunflower
 from pvz.entities.plants.wallnut import Wallnut
 from pvz.entities.zombies.zombie import Zombie
 from pvz.entities.zombies.zombie_cone import Zombie_cone
@@ -33,7 +35,7 @@ class DamageProjectile:
         self.hp = 1
 
     def step(self, scene):
-        scene.damage_zombie(self.zombie, self.damage)
+        scene.damage_zombie(self.zombie, self.damage, reward_hit=True)
         self.hp = 0
 
     def __bool__(self):
@@ -44,7 +46,7 @@ class DamageRewardTests(unittest.TestCase):
     def setUp(self):
         self.scene = Scene({}, NoopSpawner())
 
-    def test_partial_and_overkill_damage_award_at_most_configured_score(self):
+    def test_pea_hits_and_kills_receive_separate_bounded_rewards(self):
         zombie = Zombie(lane=1, pos=5)
         self.scene.add_zombie(zombie)
         partial_damage = 50
@@ -52,25 +54,32 @@ class DamageRewardTests(unittest.TestCase):
 
         self.scene.step()
 
-        expected_partial_reward = round(
-            zombie.SCORE * partial_damage / zombie.MAX_HP
+        self.assertAlmostEqual(
+            self.scene.score,
+            config.DAMAGE_DEALT_PER_HIT + config.STEP_SURVIVAL,
         )
-        self.assertEqual(self.scene.score, expected_partial_reward)
-        self.assertEqual(int(self.scene.score), self.scene.score)
 
         self.scene.projectiles.append(DamageProjectile(zombie, zombie.MAX_HP * 10))
         self.scene.step()
 
-        self.assertEqual(self.scene.total_score, zombie.SCORE)
+        self.assertAlmostEqual(
+            self.scene.total_score,
+            zombie.SCORE
+            + 2 * config.DAMAGE_DEALT_PER_HIT
+            + 2 * config.STEP_SURVIVAL,
+        )
 
-    def test_many_small_hits_remain_integer_and_sum_to_configured_score(self):
+    def test_many_small_hits_accumulate_damage_and_one_kill_reward(self):
         zombie = Zombie(lane=1, pos=5)
 
         for _ in range(zombie.MAX_HP):
-            self.scene.damage_zombie(zombie, 1)
-            self.assertIsInstance(self.scene._damage_reward, int)
+            self.scene.damage_zombie(zombie, 1, reward_hit=True)
+            self.assertIsInstance(self.scene._damage_reward, float)
 
-        self.assertEqual(self.scene._damage_reward, zombie.SCORE)
+        self.assertAlmostEqual(
+            self.scene._damage_reward,
+            zombie.MAX_HP * config.DAMAGE_DEALT_PER_HIT + zombie.SCORE,
+        )
 
     def test_reaching_house_does_not_award_damage_score(self):
         zombie = Zombie(lane=0, pos=0)
@@ -79,7 +88,7 @@ class DamageRewardTests(unittest.TestCase):
 
         self.scene.step()
 
-        self.assertEqual(self.scene.score, -config.DEATH_PENALTY)
+        self.assertEqual(self.scene.score, config.GAME_OVER_PENALTY)
 
     def test_armor_conversion_does_not_award_a_kill_score(self):
         zombie = Zombie_cone(lane=0, pos=5)
@@ -88,19 +97,18 @@ class DamageRewardTests(unittest.TestCase):
 
         self.scene.step()
 
-        self.assertEqual(self.scene.score, 0)
+        self.assertEqual(self.scene.score, config.STEP_SURVIVAL)
         self.assertEqual(len(self.scene.zombies), 1)
         self.assertIsInstance(self.scene.zombies[0], Zombie)
-        self.assertEqual(self.scene.zombies[0]._reward_max_hp, 189)
 
-    def test_reaching_frame_limit_awards_survival_once(self):
+    def test_survival_reward_is_awarded_each_step(self):
         self.scene._chrono = config.MAX_FRAMES
 
         self.scene.step()
         self.scene.step()
 
-        self.assertEqual(self.scene.score, 0)
-        self.assertEqual(self.scene.total_score, config.SURVIVAL)
+        self.assertEqual(self.scene.score, config.STEP_SURVIVAL)
+        self.assertEqual(self.scene.total_score, 2 * config.STEP_SURVIVAL)
 
     def test_dying_on_frame_limit_does_not_award_survival(self):
         zombie = Zombie(lane=0, pos=0)
@@ -110,7 +118,102 @@ class DamageRewardTests(unittest.TestCase):
 
         self.scene.step()
 
-        self.assertEqual(self.scene.score, -config.DEATH_PENALTY)
+        self.assertEqual(self.scene.score, config.GAME_OVER_PENALTY)
+
+    def test_sun_production_contributes_a_small_reward(self):
+        self.scene._timer = 0
+
+        self.scene.step()
+
+        self.assertEqual(self.scene.sun, config.INITIAL_SUN_AMOUNT + config.NATURAL_SUN_PRODUCTION)
+        self.assertAlmostEqual(
+            self.scene.score,
+            config.SUN_COLLECTED + config.STEP_SURVIVAL,
+        )
+
+    def test_simulation_step_reward_is_clipped_to_normalized_range(self):
+        self.scene.step(additional_reward=50)
+
+        self.assertEqual(self.scene.score, 10.0)
+
+    def test_potato_mine_trigger_awards_bonus_and_kill_score(self):
+        mine = Potatomine(lane=0, pos=5)
+        mine.attack_cooldown = 0
+        zombie = Zombie(lane=0, pos=5)
+        self.scene.plants.append(mine)
+        self.scene.add_zombie(zombie)
+
+        self.scene.step()
+
+        self.assertAlmostEqual(
+            self.scene.score,
+            config.POTATO_MINE_TRIGGER
+            + zombie.SCORE
+            + config.STEP_SURVIVAL,
+        )
+
+
+class PlacementRewardTests(unittest.TestCase):
+    def setUp(self):
+        self.env = PVZEnv_V2()
+        self.env._scene.sun = 1000
+
+    def tearDown(self):
+        self.env.close()
+
+    def place(self, plant_name, lane, pos):
+        self.env._scene.plant_cooldowns[plant_name] = 0
+        plant_index = self.env._plant_names.index(plant_name)
+        action = (
+            1
+            + len(self.env.plant_deck)
+            * (lane + config.N_LANES * pos)
+            + plant_index
+        )
+        return self.env._take_action(action)
+
+    def test_sunflower_reward_uses_backline_and_forward_position_modifiers(self):
+        backline_reward = self.place("sunflower", lane=0, pos=0)
+        forward_reward = self.place("sunflower", lane=1, pos=4)
+
+        self.assertAlmostEqual(
+            backline_reward,
+            config.PLANT_SUNFLOWER_BONUS + config.SUNFLOWER_BACKLINE_BONUS,
+        )
+        self.assertAlmostEqual(
+            forward_reward,
+            config.PLANT_SUNFLOWER_BONUS + config.SUNFLOWER_FORWARD_PENALTY,
+        )
+
+    def test_sunflower_bonus_is_capped_and_peashooter_bonus_is_lane_gated(self):
+        for index in range(config.MAX_REWARDED_SUNFLOWERS):
+            self.env._scene.plants.append(
+                Sunflower(lane=index // config.LANE_LENGTH, pos=index % config.LANE_LENGTH)
+            )
+
+        capped_reward = self.place("sunflower", lane=2, pos=2)
+        self.env._scene.add_zombie(Zombie(lane=3, pos=8))
+        peashooter_reward = self.place("peashooter", lane=3, pos=2)
+
+        self.assertEqual(capped_reward, 0)
+        self.assertAlmostEqual(
+            peashooter_reward,
+            config.PEASHOOTER_MIDLINE_BONUS + config.LANE_DEFENSE_BONUS,
+        )
+
+    def test_frontline_wallnut_and_arming_mine_rewards_require_lane_threats(self):
+        self.env._scene.add_zombie(Zombie(lane=0, pos=8))
+        wallnut_reward = self.place("wall-nut", lane=0, pos=5)
+        empty_lane_wallnut_reward = self.place("wall-nut", lane=1, pos=5)
+        self.env._scene.add_zombie(Zombie(lane=2, pos=5))
+        mine_reward = self.place("potatomine", lane=2, pos=2)
+
+        self.assertEqual(wallnut_reward, config.WALLNUT_FRONTLINE_BONUS)
+        self.assertEqual(
+            empty_lane_wallnut_reward,
+            config.WALLNUT_EMPTY_LANE_PENALTY,
+        )
+        self.assertEqual(mine_reward, config.POTATO_MINE_ARMING_BONUS)
 
 
 class CooldownObservationTests(unittest.TestCase):
@@ -171,6 +274,24 @@ class CooldownObservationTests(unittest.TestCase):
 
 
 class A2CEnvironmentTests(unittest.TestCase):
+    def test_environment_step_reward_is_clipped_after_skipped_frames(self):
+        env = PVZEnv_V2()
+        try:
+            env._take_action = lambda action: 5
+
+            def give_large_step_reward(additional_reward=0):
+                env._scene.score = 7
+                env._scene._chrono += 1
+
+            env._scene.step = give_large_step_reward
+            env._move_available = lambda: False
+
+            _, reward, _, _, _ = env.step(0)
+
+            self.assertEqual(reward, 10.0)
+        finally:
+            env.close()
+
     def test_a2c_wrapper_normalizes_pvz_observations(self):
         env = A2CMaskWrapper(PVZEnv_V2())
         try:
