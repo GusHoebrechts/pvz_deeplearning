@@ -1,3 +1,4 @@
+import argparse
 from collections import deque
 import multiprocessing
 import os
@@ -47,11 +48,13 @@ def _display_training_games(samples):
 
 
 class RenderTrainingMilestonesCallback(BaseCallback):
-    def __init__(self, interval=10_000):
+    def __init__(self, interval=10_000, start_timestep=0):
         super().__init__()
         self.interval = interval
-        self.window_start = 0
-        self.next_milestone = interval
+        self.window_start = start_timestep
+        self.next_milestone = (
+            (start_timestep // interval) + 1
+        ) * interval
         self._best_run = None
         self._milestone_games = deque(maxlen=4)
         self._render_process = None
@@ -246,7 +249,7 @@ class TrainingControlCallback(BaseCallback):
                         return False
 
 
-def main():
+def train(resume_from=None):
     # Directories for checkpoints and logs
     log_dir = "./logs/"
     model_dir = "./saved_models/"
@@ -275,25 +278,37 @@ def main():
             deterministic=True,
             render=False
         )
-        render_callback = RenderTrainingMilestonesCallback(interval=10_000)
         entropy_callback = EntropyCoefficientScheduleCallback(TOTAL_TIMESTEPS)
 
-        print("Configuring MaskablePPO agent...")
-        # Using an MlpPolicy over the flat feature vector
-        model = MaskablePPO(
-            policy="MlpPolicy",
-            env=env,
-            learning_rate=3e-4,
-            n_steps=2048,
-            batch_size=64,        #Number of samples per gradient update. Larger batch sizes can stabilize training but require more memory.
-            n_epochs=15,          #how many times to reuse each batch of data for training. More epochs can lead to better performance but also risk overfitting.
-            gamma=0.99,           #How much the agent values future rewards compared with immediate rewards. Values closer to 1 make it plan further ahead
-            gae_lambda=0.95,      #Controls how PPO estimates future advantage (how good an action was), balancing noisy estimates against bias.
-            clip_range=0.2,
-            ent_coef=0.05,         # Encourages exploration among valid moves
-            verbose=1,
-            tensorboard_log=log_dir
-        )
+        if resume_from is not None:
+            if not os.path.isfile(resume_from):
+                raise FileNotFoundError(
+                    f"Cannot resume: model checkpoint not found: {resume_from}"
+                )
+            print(f"Resuming MaskablePPO from: {resume_from}")
+            model = MaskablePPO.load(resume_from, env=env)
+            render_callback = RenderTrainingMilestonesCallback(
+                interval=10_000,
+                start_timestep=model.num_timesteps,
+            )
+        else:
+            render_callback = RenderTrainingMilestonesCallback(interval=10_000)
+            print("Configuring MaskablePPO agent...")
+            # Using an MlpPolicy over the flat feature vector
+            model = MaskablePPO(
+                policy="MlpPolicy",
+                env=env,
+                learning_rate=3e-4,
+                n_steps=2048,
+                batch_size=64,        #Number of samples per gradient update. Larger batch sizes can stabilize training but require more memory.
+                n_epochs=15,          #how many times to reuse each batch of data for training. More epochs can lead to better performance but also risk overfitting.
+                gamma=0.99,           #How much the agent values future rewards compared with immediate rewards. Values closer to 1 make it plan further ahead
+                gae_lambda=0.95,      #Controls how PPO estimates future advantage (how good an action was), balancing noisy estimates against bias.
+                clip_range=0.2,
+                ent_coef=0.05,         # Encourages exploration among valid moves
+                verbose=1,
+                tensorboard_log=log_dir
+            )
 
         control_callback = TrainingControlCallback()
         try:
@@ -308,6 +323,7 @@ def main():
                         control_callback,
                     ]
                 ),
+                reset_num_timesteps=resume_from is None,
                 progress_bar=True
             )
         finally:
@@ -331,6 +347,36 @@ def main():
     finally:
         env.close()
         eval_env.close()
+
+
+def continue_training(model_path=None):
+    if model_path is None:
+        model_path = os.path.join(
+            "saved_models", "maskable_ppo_pvz_final.zip"
+        )
+    train(resume_from=model_path)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Train a new PvZ PPO agent or continue from a checkpoint."
+    )
+    parser.add_argument(
+        "--resume",
+        nargs="?",
+        const=os.path.join("saved_models", "maskable_ppo_pvz_final.zip"),
+        metavar="MODEL_PATH",
+        help=(
+            "Continue training from MODEL_PATH. If omitted, resumes from "
+            "saved_models/maskable_ppo_pvz_final.zip."
+        ),
+    )
+    args = parser.parse_args()
+    if args.resume is None:
+        train()
+    else:
+        continue_training(args.resume)
+
 
 if __name__ == "__main__":
     main()
