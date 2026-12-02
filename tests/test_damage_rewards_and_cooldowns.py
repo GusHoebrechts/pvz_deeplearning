@@ -13,6 +13,7 @@ from pvz.entities.plants.sunflower import Sunflower
 from pvz.entities.plants.wallnut import Wallnut
 from pvz.entities.zombies.zombie import Zombie
 from pvz.entities.zombies.zombie_cone import Zombie_cone
+from training_plots import TrainingWindowMetricsCallback, save_training_plots
 from train import (
     EntropyCoefficientScheduleCallback,
     RenderTrainingMilestonesCallback,
@@ -175,6 +176,10 @@ class PlacementRewardTests(unittest.TestCase):
     def test_sunflower_reward_uses_backline_and_forward_position_modifiers(self):
         backline_reward = self.place("sunflower", lane=0, pos=0)
         forward_reward = self.place("sunflower", lane=1, pos=4)
+        second_sunflower_bonus = config.PLANT_SUNFLOWER_BONUS + (
+            config.MIN_PLANT_SUNFLOWER_BONUS
+            - config.PLANT_SUNFLOWER_BONUS
+        ) / (config.SUNFLOWER_BONUS_TAPER_COUNT - 1)
 
         self.assertAlmostEqual(
             backline_reward,
@@ -182,23 +187,62 @@ class PlacementRewardTests(unittest.TestCase):
         )
         self.assertAlmostEqual(
             forward_reward,
-            config.PLANT_SUNFLOWER_BONUS + config.SUNFLOWER_FORWARD_PENALTY,
+            second_sunflower_bonus + config.SUNFLOWER_FORWARD_PENALTY,
         )
 
-    def test_sunflower_bonus_is_capped_and_peashooter_bonus_is_lane_gated(self):
-        for index in range(config.MAX_REWARDED_SUNFLOWERS):
+    def test_sunflower_bonus_tapers_to_floor_and_peashooter_bonus_is_lane_gated(self):
+        for index in range(config.SUNFLOWER_BONUS_TAPER_COUNT):
             self.env._scene.plants.append(
                 Sunflower(lane=index // config.LANE_LENGTH, pos=index % config.LANE_LENGTH)
             )
 
-        capped_reward = self.place("sunflower", lane=2, pos=2)
+        floor_reward = self.place("sunflower", lane=2, pos=2)
         self.env._scene.add_zombie(Zombie(lane=3, pos=8))
         peashooter_reward = self.place("peashooter", lane=3, pos=2)
 
-        self.assertEqual(capped_reward, 0)
+        self.assertAlmostEqual(
+            floor_reward,
+            config.MIN_PLANT_SUNFLOWER_BONUS,
+        )
         self.assertAlmostEqual(
             peashooter_reward,
             config.PEASHOOTER_MIDLINE_BONUS + config.LANE_DEFENSE_BONUS,
+        )
+
+    def test_sunflower_bonus_decreases_across_first_eight_placements(self):
+        rewards = []
+        for index in range(config.SUNFLOWER_BONUS_TAPER_COUNT + 1):
+            lane = index % config.N_LANES
+            pos = index // config.N_LANES + 2
+            rewards.append(self.place("sunflower", lane=lane, pos=pos))
+
+        self.assertEqual(len(rewards), config.SUNFLOWER_BONUS_TAPER_COUNT + 1)
+        self.assertTrue(
+            all(
+                earlier > later
+                for earlier, later in zip(
+                    rewards[:config.SUNFLOWER_BONUS_TAPER_COUNT],
+                    rewards[1:config.SUNFLOWER_BONUS_TAPER_COUNT],
+                )
+            )
+        )
+        self.assertAlmostEqual(
+            rewards[config.SUNFLOWER_BONUS_TAPER_COUNT - 1],
+            config.MIN_PLANT_SUNFLOWER_BONUS,
+        )
+        self.assertAlmostEqual(
+            rewards[config.SUNFLOWER_BONUS_TAPER_COUNT],
+            config.MIN_PLANT_SUNFLOWER_BONUS,
+        )
+
+    def test_replacing_a_plant_incurs_replacement_penalty(self):
+        self.env._scene.plants.append(Peashooter(lane=0, pos=2))
+
+        reward = self.place("sunflower", lane=0, pos=2)
+
+        self.assertAlmostEqual(
+            reward,
+            config.PLANT_SUNFLOWER_BONUS - config.PLANT_REPLACEMENT_PENALTY,
         )
 
     def test_frontline_wallnut_and_arming_mine_rewards_require_lane_threats(self):
@@ -271,6 +315,100 @@ class CooldownObservationTests(unittest.TestCase):
             self.assertTrue(env.observation_space.contains(observation))
         finally:
             env.close()
+
+
+class GameplayDurationTests(unittest.TestCase):
+    def test_terminal_step_reports_in_game_duration_in_seconds(self):
+        env = PVZEnv_V2()
+        try:
+            env._scene._chrono = config.MAX_FRAMES
+
+            _, _, terminated, truncated, info = env.step(0)
+
+            self.assertTrue(terminated or truncated)
+            self.assertEqual(
+                info["gameplay_duration_seconds"],
+                (config.MAX_FRAMES + 1) / config.FPS,
+            )
+            self.assertFalse(info["gameplay_died"])
+        finally:
+            env.close()
+
+    def test_training_callback_aggregates_deaths_and_duration_per_window(self):
+        callback = TrainingWindowMetricsCallback(interval=2)
+        callback.num_timesteps = 2
+        callback.locals = {
+            "infos": [
+                {
+                    "gameplay_duration_seconds": 12.0,
+                    "gameplay_died": True,
+                }
+            ]
+        }
+
+        self.assertTrue(callback._on_step())
+
+        callback.num_timesteps = 3
+        callback.locals = {
+            "infos": [
+                {
+                    "gameplay_duration_seconds": 20.0,
+                    "gameplay_died": False,
+                }
+            ]
+        }
+        self.assertTrue(callback._on_step())
+        callback._on_training_end()
+
+        self.assertEqual(
+            callback.windows,
+            [
+                {
+                    "window_start": 0,
+                    "window_end": 2,
+                    "dying_runs": 1,
+                    "average_duration_seconds": 12.0,
+                },
+                {
+                    "window_start": 2,
+                    "window_end": 3,
+                    "dying_runs": 0,
+                    "average_duration_seconds": 20.0,
+                },
+            ],
+        )
+
+    def test_training_plots_are_saved_to_separate_files(self):
+        with TemporaryDirectory() as temp_dir:
+            death_path, duration_path = save_training_plots(
+                [
+                    {
+                        "window_start": 0,
+                        "window_end": 10_000,
+                        "dying_runs": 3,
+                        "average_duration_seconds": 12.5,
+                    },
+                    {
+                        "window_start": 10_000,
+                        "window_end": 20_000,
+                        "dying_runs": 1,
+                        "average_duration_seconds": 25.0,
+                    },
+                ],
+                temp_dir,
+            )
+
+            self.assertEqual(
+                death_path.name,
+                "dying_runs_per_10000_timesteps.png",
+            )
+            self.assertEqual(
+                duration_path.name,
+                "average_run_duration_per_10000_timesteps.png",
+            )
+            for path in (death_path, duration_path):
+                self.assertTrue(path.is_file())
+                self.assertGreater(path.stat().st_size, 0)
 
 
 class A2CEnvironmentTests(unittest.TestCase):
@@ -350,21 +488,21 @@ class TrainingControlTests(unittest.TestCase):
 
 class TrainingScheduleTests(unittest.TestCase):
     def test_entropy_coefficient_decays_linearly_and_clamps(self):
-        self.assertAlmostEqual(entropy_coefficient(1.0), 0.05)
-        self.assertAlmostEqual(entropy_coefficient(0.5), 0.03)
-        self.assertAlmostEqual(entropy_coefficient(0.0), 0.01)
-        self.assertAlmostEqual(entropy_coefficient(-1.0), 0.01)
+        self.assertAlmostEqual(entropy_coefficient(1.0), 0.03)
+        self.assertAlmostEqual(entropy_coefficient(0.5), 0.0175)
+        self.assertAlmostEqual(entropy_coefficient(0.0), 0.005)
+        self.assertAlmostEqual(entropy_coefficient(-1.0), 0.005)
 
     def test_entropy_callback_updates_from_training_progress(self):
         from types import SimpleNamespace
 
         callback = EntropyCoefficientScheduleCallback(total_timesteps=1_000_000)
-        callback.model = SimpleNamespace(num_timesteps=500_000, ent_coef=0.05)
+        callback.model = SimpleNamespace(num_timesteps=500_000, ent_coef=0.03)
         callback.num_timesteps = callback.model.num_timesteps
 
         self.assertTrue(callback._on_step())
 
-        self.assertAlmostEqual(callback.model.ent_coef, 0.03)
+        self.assertAlmostEqual(callback.model.ent_coef, 0.0175)
 
     def test_render_callback_keeps_best_episode_in_each_window(self):
         callback = RenderTrainingMilestonesCallback(interval=10_000)
