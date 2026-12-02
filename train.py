@@ -13,11 +13,12 @@ from sb3_contrib.common.maskable.callbacks import MaskableEvalCallback
 from stable_baselines3.common.callbacks import BaseCallback, CallbackList
 from stable_baselines3.common.monitor import Monitor
 from pvz.display import display_games_grid
+from training_plots import TrainingWindowMetricsCallback, save_training_plots
 from wrapper import PvzMaskWrapper
 
 TOTAL_TIMESTEPS = 1_000_000
-ENTROPY_COEF_START = 0.05
-ENTROPY_COEF_END = 0.01
+ENTROPY_COEF_START = 0.03
+ENTROPY_COEF_END = 0.005
 
 
 def entropy_coefficient(progress_remaining):
@@ -310,6 +311,9 @@ def train(resume_from=None):
                 tensorboard_log=log_dir
             )
 
+        training_metrics_callback = TrainingWindowMetricsCallback(
+            start_timestep=model.num_timesteps,
+        )
         control_callback = TrainingControlCallback()
         try:
             control_callback.start()
@@ -320,6 +324,7 @@ def train(resume_from=None):
                         eval_callback,
                         render_callback,
                         entropy_callback,
+                        training_metrics_callback,
                         control_callback,
                     ]
                 ),
@@ -332,6 +337,18 @@ def train(resume_from=None):
         final_path = os.path.join(model_dir, "maskable_ppo_pvz_final")
         model.save(final_path)
         print(f"Final model saved to: {final_path}")
+
+        plot_dir = model.logger.dir
+        if not plot_dir:
+            raise RuntimeError(
+                "Cannot save training plots because TensorBoard logging "
+                "did not provide an output directory."
+            )
+        for plot_path in save_training_plots(
+            training_metrics_callback.windows,
+            plot_dir,
+        ):
+            print(f"Training plot saved to: {plot_path}")
 
         if control_callback.stop_requested:
             print("Training stopped. The best evaluation model is preserved.")

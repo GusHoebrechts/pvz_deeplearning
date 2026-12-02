@@ -77,7 +77,13 @@ class PVZEnv_V2(gym.Env):
         self._reward = reward
         terminated = episode_over
         truncated = False
-        return ob, reward, terminated, truncated, {}
+        info = {}
+        if terminated or truncated:
+            info["gameplay_duration_seconds"] = (
+                self._scene._chrono / config.FPS
+            )
+            info["gameplay_died"] = self._scene.lives <= 0
+        return ob, reward, terminated, truncated, info
     
     def _get_obs(self):
         grid_size = config.N_LANES * config.LANE_LENGTH
@@ -179,8 +185,21 @@ class PVZEnv_V2(gym.Env):
                         isinstance(plant, Sunflower) and bool(plant)
                         for plant in self._scene.plants
                     )
-                    if sunflower_count < config.MAX_REWARDED_SUNFLOWERS:
-                        reward += config.PLANT_SUNFLOWER_BONUS
+                    taper_count = max(config.SUNFLOWER_BONUS_TAPER_COUNT - 1, 1)
+                    taper_progress = min(sunflower_count, taper_count)
+                    sunflower_bonus = (
+                        config.PLANT_SUNFLOWER_BONUS
+                        + (
+                            config.MIN_PLANT_SUNFLOWER_BONUS
+                            - config.PLANT_SUNFLOWER_BONUS
+                        )
+                        * taper_progress
+                        / taper_count
+                    )
+                    reward += max(
+                        config.MIN_PLANT_SUNFLOWER_BONUS,
+                        sunflower_bonus,
+                    )
                     if pos <= 1:
                         reward += config.SUNFLOWER_BACKLINE_BONUS
                     elif pos >= 4:
