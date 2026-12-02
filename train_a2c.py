@@ -10,7 +10,7 @@ from stable_baselines3.common.monitor import Monitor
 from a2c_masking import A2CMaskWrapper, MaskedA2C
 
 
-TOTAL_TIMESTEPS = 1_000_000
+TOTAL_TIMESTEPS = 2_000_000
 EVAL_FREQUENCY = 5_000
 EVAL_EPISODES = 40
 
