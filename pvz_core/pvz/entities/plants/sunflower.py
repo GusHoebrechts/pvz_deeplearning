@@ -5,8 +5,8 @@ SUNFLOWER_COST = 50
 SUNFLOWER_COOLDOWN = 5
 SUNFLOWER_MAX_HP = 300
 SUNFLOWER_PRODUCTION = 25
-SUNFLOWER_INITIAL_COOLDOWN = 5
-SUNFLOWER_PRODUCTION_COOLDOWN = 5
+SUNFLOWER_INITIAL_COOLDOWN = 8
+SUNFLOWER_PRODUCTION_COOLDOWN = 24
 
 class Sunflower(Plant):
 
@@ -28,7 +28,7 @@ class Sunflower(Plant):
     
     def step(self, scene):
         if self.production_cooldown <= 0:
-            scene.sun += self.PRODUCTION
+            scene.collect_sun(self.PRODUCTION)
             self.production_cooldown = self.PRODUCTION_COOLDOWN * config.FPS - 1
         else:
             self.production_cooldown -= 1

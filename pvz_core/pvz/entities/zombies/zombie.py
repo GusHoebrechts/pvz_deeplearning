@@ -7,7 +7,7 @@ class Zombie(Entity):
     MAX_HP = 190  # 190 normally
     WALKING_SPEED = 5 # Speed per square
     ATTACK_SPEED = 100 # Damage per second
-    SCORE = 120
+    SCORE = config.SCORE_ZOMBIE
 
     def __init__(self, lane, pos=config.LANE_LENGTH - 1): # Zombie starts at the very right
         """
@@ -38,7 +38,11 @@ class Zombie(Entity):
                     break
 
     def attack(self, plant):
+        if not plant:
+            return
         plant.hp -= self._attack
+        if not plant:
+            plant._killed_by_zombie = True
     
     def get_offset(self):
         return self._offset/self._cell_length

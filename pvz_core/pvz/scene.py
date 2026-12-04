@@ -25,41 +25,81 @@ class Scene:
         self._chrono = 0
 
         self.score = 0 # score
+        self.total_score = 0
+        self._damage_reward = 0
         self.lives = 1 # hp of the player (lives = 0: lossed battle)
+        self._death_penalty_applied = False
 
         self._render_info = [{"zombies": [[] for _ in range(config.N_LANES)], "plants": [[] for _ in range(config.N_LANES)], 
                             "projectiles": [[] for _ in range(config.N_LANES)], "sun": self.sun,
                             "score": self.score, "cooldowns": {name: 0 for name in self.plant_cooldowns}, "time":0}]
 
 
-    def step(self):
+    def step(self, additional_reward=0):
+        self._damage_reward = 0
+        zombie_entry_penalty = 0
         for plant in self.plants:
             plant.step(self)
         for zombie in self.zombies:
-            zombie.step(self)
+            if zombie:
+                previous_pos = zombie.pos
+                zombie.step(self)
+                if zombie.pos < previous_pos:
+                    zombie_entry_penalty += config.ZOMBIE_DANGER_COLUMN_PENALTIES.get(
+                        zombie.pos, 0
+                    )
         for projectile in self.projectiles:
             projectile.step(self)
         
         self._chrono += 1
-        self.score = config.SURVIVAL * int((self._chrono + 1) % (config.FPS * config.SURVIVAL_STEP) == 0) + self.grid._mowers.sum()
+        self._timed_events()
+        self.score = (
+            additional_reward
+            + self._damage_reward
+            + (config.STEP_SURVIVAL if self.lives > 0 else 0)
+            - zombie_entry_penalty
+        )
 
         self._zombie_spawner.spawn(self)
         self._remove_dead_objects()
-        self._timed_events()
-
+        if self.lives <= 0 and not self._death_penalty_applied:
+            self.score += config.GAME_OVER_PENALTY
+            self._death_penalty_applied = True
         self._timer -= 1
 
+        self.score = float(np.clip(self.score, -10.0, 10.0))
+        self.total_score += self.score
         self._render_info.append(self._render_get_info())
+
+    def wave_survived(self):
+        if self.lives > 0:
+            self.score += config.SURVIVAL
+
+    def award_reward(self, amount):
+        self._damage_reward += amount
 
     def add_zombie(self, zombie):
         self.zombies.append(zombie)
         self.grid.zombie_entrance(zombie.lane)
+
+    def damage_zombie(self, zombie, amount, reward_hit=False):
+        damage = min(max(amount, 0), max(zombie.hp, 0))
+        if damage <= 0:
+            return 0
+
+        zombie.hp -= damage
+        if reward_hit:
+            self.award_reward(config.DAMAGE_DEALT_PER_HIT)
+        if zombie.hp <= 0:
+            self.award_reward(zombie.SCORE)
+        return damage
 
     def zombie_reach(self, lane):
         """ A zombie reached the end of a given lane """
         if self.grid.is_mower(lane):
             self.grid.remove_mower(lane)
             self.projectiles.append(Mower(lane))
+            self.award_reward(config.LAWNMOWER_USED_PENALTY)
         else:
             self.lives -= 1
 
@@ -71,6 +111,8 @@ class Scene:
                 self.score += config.SCORE_ALIVE_PLANT
             else:
                 self.grid.remove_obj(plant.lane, plant.pos)
+                if plant._killed_by_zombie:
+                    self.score -= config.PLANT_DEATH_PENALTY
         self.plants = alive_plants
 
         alive_zombies = []
@@ -79,7 +121,6 @@ class Scene:
                 alive_zombies.append(zombie)
             else:
                 self.grid.zombie_death(zombie.lane)
-                self.score += zombie.SCORE
         self.zombies = alive_zombies
 
         alive_projectiles = []
@@ -93,13 +134,17 @@ class Scene:
             self.plant_cooldowns[plant] = max(0, self.plant_cooldowns[plant] - 1)
         
         if self._timer <= 0:
-            self.sun += config.NATURAL_SUN_PRODUCTION
+            self.collect_sun(config.NATURAL_SUN_PRODUCTION)
             self._timer = config.NATURAL_SUN_PRODUCTION_COOLDOWN * config.FPS - 1
+
+    def collect_sun(self, amount):
+        self.sun += amount
+        self.award_reward(config.SUN_COLLECTED)
     
     def _render_get_info(self):
         info = {"zombies": [[] for _ in range(config.N_LANES)], "plants": [[] for _ in range(config.N_LANES)], 
                 "projectiles": [[] for _ in range(config.N_LANES)], "sun": self.sun,
-                "score": self.score, "cooldowns": {name: int(self.plant_cooldowns[name]/config.FPS)+1 for name in self.plant_cooldowns},
+                "score": self.total_score, "cooldowns": {name: int(self.plant_cooldowns[name]/config.FPS)+1 for name in self.plant_cooldowns},
                 "time": int(self._chrono/config.FPS)}
         for zombie in self.zombies:
             info["zombies"][zombie.lane].append((zombie.__class__.__name__, zombie.pos, zombie.get_offset()))
