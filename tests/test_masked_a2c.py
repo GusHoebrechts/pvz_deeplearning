@@ -8,6 +8,7 @@ from stable_baselines3.common.monitor import Monitor
 from sb3_contrib.common.maskable.callbacks import MaskableEvalCallback
 
 from a2c_masking import A2CMaskWrapper, MaskedA2C
+from gym_pvz.envs.pvz_env_v2 import PVZEnv_V2
 
 
 class MaskedToyEnv(gym.Env):
@@ -52,6 +53,18 @@ class MaskedToyEnv(gym.Env):
 
 
 class MaskedA2CTests(unittest.TestCase):
+    def test_pvz_wrapper_preserves_raw_observations_for_ppo_parity(self):
+        env = A2CMaskWrapper(PVZEnv_V2())
+        try:
+            raw_observation_space = env.env.observation_space
+            self.assertEqual(env.observation_space, raw_observation_space)
+
+            expected_observation, _ = env.env.reset(seed=0)
+            observation, _ = env.reset(seed=0)
+            np.testing.assert_array_equal(observation, expected_observation)
+        finally:
+            env.close()
+
     def test_training_prediction_and_evaluation_respect_action_masks(self):
         training_base_env = A2CMaskWrapper(MaskedToyEnv())
         training_env = Monitor(training_base_env)

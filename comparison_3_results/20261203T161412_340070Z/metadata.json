@@ -1,0 +1,25 @@
+{
+  "created_at_utc": "2026-12-03T16:15:11.202235+00:00",
+  "episodes": 100,
+  "seed_start": 0,
+  "seed_end": 99,
+  "device": "cpu",
+  "bootstrap_samples": 10000,
+  "deterministic_actions": true,
+  "action_masking": true,
+  "environment_id": "pvz-env-v2",
+  "python_version": "3.15.2",
+  "numpy_version": "2.5.4",
+  "stable_baselines3_version": "2.9.2",
+  "sb3_contrib_version": "2.9.2",
+  "training_timesteps": {
+    "MaskablePPO": 950000,
+    "MaskedA2C": 1001472,
+    "MaskedA3C": 23000044
+  },
+  "checkpoints": {
+    "MaskablePPO": "D:\\School files\\Deep learning\\pvz_deeplearning\\saved_models\\best_model.zip",
+    "MaskedA2C": "D:\\School files\\Deep learning\\pvz_deeplearning\\saved_models\\a2c\\a2c_pvz_final.zip",
+    "MaskedA3C": "D:\\School files\\Deep learning\\pvz_deeplearning\\saved_models\\a3c\\run_90m_seed0\\best_model.pt"
+  }
+}

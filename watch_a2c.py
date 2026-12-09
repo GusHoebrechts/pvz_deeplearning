@@ -64,7 +64,7 @@ def main():
                 action, _ = model.predict(
                     obs,
                     action_masks=env.action_masks(),
-                    deterministic=False,
+                    deterministic=True,
                 )
                 obs, reward, terminated, truncated, _ = env.step(action)
                 done = terminated or truncated

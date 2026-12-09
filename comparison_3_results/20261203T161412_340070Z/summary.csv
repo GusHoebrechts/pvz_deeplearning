@@ -1,0 +1,4 @@
+model,checkpoint,episodes,mean_return,median_return,std_return,return_ci_95_low,return_ci_95_high,survival_rate,survival_ci_95_low,survival_ci_95_high,mean_decision_steps,invalid_actions,invalid_action_rate,training_timesteps
+MaskablePPO,D:\School files\Deep learning\pvz_deeplearning\saved_models\best_model.zip,100,141.99875,179.64250000000004,70.06079189026059,127.80058500000001,155.25511374999996,0.7,0.61,0.79,272.77,0,0.0,950000
+MaskedA2C,D:\School files\Deep learning\pvz_deeplearning\saved_models\a2c\a2c_pvz_final.zip,100,-3.3947000000000083,-3.3650000000000073,0.0472999241889758,-3.4048000000000074,-3.386500000000008,0.0,0.0,0.0,121.76,0,0.0,1001472
+MaskedA3C,D:\School files\Deep learning\pvz_deeplearning\saved_models\a3c\run_90m_seed0\best_model.pt,100,43.12105000000001,14.142499999999988,60.407171476618196,32.01500750000002,55.425705,0.04,0.01,0.08,232.55,0,0.0,23000044

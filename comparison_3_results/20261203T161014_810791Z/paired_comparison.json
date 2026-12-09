@@ -1,0 +1,56 @@
+[
+  {
+    "model_a": "MaskablePPO",
+    "model_b": "MaskedA2C",
+    "paired_episodes": 100,
+    "reward_difference_a_minus_b": {
+      "mean": 144.39364999999995,
+      "ci_95_low": 130.35438999999994,
+      "ci_95_high": 157.46018374999997
+    },
+    "survival_difference_a_minus_b": {
+      "mean": 0.7,
+      "ci_95_low": 0.61,
+      "ci_95_high": 0.79
+    },
+    "model_a_reward_wins": 98,
+    "model_b_reward_wins": 2,
+    "reward_ties": 0
+  },
+  {
+    "model_a": "MaskablePPO",
+    "model_b": "MaskedA3C",
+    "paired_episodes": 100,
+    "reward_difference_a_minus_b": {
+      "mean": 109.49154999999999,
+      "ci_95_low": 90.16672999999999,
+      "ci_95_high": 127.55500124999996
+    },
+    "survival_difference_a_minus_b": {
+      "mean": 0.68,
+      "ci_95_low": 0.58,
+      "ci_95_high": 0.78
+    },
+    "model_a_reward_wins": 87,
+    "model_b_reward_wins": 13,
+    "reward_ties": 0
+  },
+  {
+    "model_a": "MaskedA2C",
+    "model_b": "MaskedA3C",
+    "paired_episodes": 100,
+    "reward_difference_a_minus_b": {
+      "mean": -34.9021,
+      "ci_95_low": -46.10051499999998,
+      "ci_95_high": -24.852402500000004
+    },
+    "survival_difference_a_minus_b": {
+      "mean": -0.02,
+      "ci_95_low": -0.05,
+      "ci_95_high": 0.0
+    },
+    "model_a_reward_wins": 22,
+    "model_b_reward_wins": 78,
+    "reward_ties": 0
+  }
+]

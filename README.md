@@ -70,6 +70,22 @@ it does not change the PPO implementation or shared environment code. Both
 agents therefore receive the same legal-action mask during training and
 evaluation.
 
+## A3C
+
+Run `python train_a3c.py` to train a masked asynchronous A3C agent. It launches
+up to four CPU workers by default; configure the run with `--workers`,
+`--timesteps`, `--t-max`, and `--seed`. Every 50,000 steps, the training
+process evaluates a snapshot on the same 10 fixed seeds and saves
+`best_model.pt` whenever mean reward improves. It also writes a recoverable
+`latest_model.pt` periodically and a final `a3c_pvz_final.pt` checkpoint when
+training completes, under `saved_models/a3c/`. Set `--eval-frequency`,
+`--eval-episodes`, or `--eval-seed-start` to change evaluation settings.
+
+Run `python watch_a3c.py` to replay the best evaluated checkpoint. Use
+`python watch_a3c.py --model latest` or `--model final` to choose another
+checkpoint. Actions are deterministic by default; pass `--stochastic` to
+sample from the masked policy.
+
 ## Comparing trained models
 
 After training both agents, run `python compare_models.py` to evaluate their
@@ -82,6 +98,19 @@ Markdown report are written to a timestamped directory under
 `comparison_results/`. Checkpoints must match the current environment's
 observation and action spaces; the script stops with a clear error if a
 checkpoint needs to be retrained.
+
+To compare PPO, A2C, and A3C on the same evaluation episodes, run
+`python compare_3_models.py`. It writes per-episode results, per-model
+summaries, paired comparisons for each model pair, metadata, and a Markdown
+report under `comparison_3_results/`. Choose checkpoints with
+`--ppo-checkpoint`, `--a2c-checkpoint`, and `--a3c-checkpoint`; use
+`--a3c-dir` if the A3C checkpoint is in a custom training directory. For
+example:
+
+```powershell
+python compare_3_models.py --episodes 100 --seed-start 0 `
+  --a3c-dir saved_models/a3c/run_90m_seed0 --a3c-checkpoint best
+```
 
 The highest-reward completed training game in each 10,000-timestep window is
 replayed in a rolling four-game Pygame grid. Each tile shows the absolute
