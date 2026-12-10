@@ -55,6 +55,18 @@ During training, press `P` to pause, `R` to resume, or press `Q` followed by
 `Y` to stop without saving a resumable checkpoint. These controls require an
 interactive terminal.
 
+PPO is evaluated on 40 games every 5,000 training timesteps. Each completed
+evaluation records survival rate, mean reward, and mean in-game survival time.
+Per-algorithm graphs are saved under `logs/evaluation_metrics/graphs/ppo/`;
+graphs comparing the latest PPO, A2C, and A3C runs are saved under
+`logs/evaluation_metrics/graphs/combined/`. The underlying per-evaluation
+summaries are stored as timestamped CSV files in
+`logs/evaluation_metrics/data/`. Training timesteps count agent decisions, not
+completed games. Each graph folder contains `survival_rate.png`,
+`average_reward.png`, and `average_survival_time.png`. Run all three trainers
+to populate the combined graphs with all three algorithms; they update when a
+trainer finishes.
+
 Run `python watch.py` to view the best evaluation checkpoint. Use
 `python watch.py --model final` to view the final training checkpoint instead.
 
@@ -64,6 +76,8 @@ Run `python train_a2c.py` to train the masked A2C baseline. Its checkpoints
 and TensorBoard logs are kept separate from PPO under `saved_models/a2c/` and
 `logs/a2c/`. Run `python watch_a2c.py` to replay the best evaluation
 checkpoint, or `python watch_a2c.py --model final` to replay the final model.
+A2C is evaluated on 40 games every 5,000 training timesteps and produces
+separate and combined evaluation graphs.
 
 A2C uses its own masking-aware policy, rollout buffer, and environment wrapper;
 it does not change the PPO implementation or shared environment code. Both
@@ -74,12 +88,14 @@ evaluation.
 
 Run `python train_a3c.py` to train a masked asynchronous A3C agent. It launches
 up to four CPU workers by default; configure the run with `--workers`,
-`--timesteps`, `--t-max`, and `--seed`. Every 50,000 steps, the training
-process evaluates a snapshot on the same 10 fixed seeds and saves
-`best_model.pt` whenever mean reward improves. It also writes a recoverable
+`--timesteps`, `--t-max`, and `--seed`. Every 500,000 steps, the training
+process evaluates a snapshot on 40 games and saves `best_model.pt` whenever
+mean reward improves. It also writes a recoverable
 `latest_model.pt` periodically and a final `a3c_pvz_final.pt` checkpoint when
 training completes, under `saved_models/a3c/`. Set `--eval-frequency`,
 `--eval-episodes`, or `--eval-seed-start` to change evaluation settings.
+A3C evaluation summaries include survival rate, mean reward, and mean in-game
+survival time, and are included in the same graph output directories.
 
 Run `python watch_a3c.py` to replay the best evaluated checkpoint. Use
 `python watch_a3c.py --model latest` or `--model final` to choose another
