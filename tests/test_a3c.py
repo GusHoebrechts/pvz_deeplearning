@@ -45,7 +45,15 @@ class EvaluationToyEnv(gym.Env):
             raise AssertionError("The evaluator selected an invalid action.")
         self.steps += 1
         terminated = self.steps >= 2
-        return np.array([0], dtype=np.float32), 1.0, terminated, False, {}
+        info = (
+            {
+                "gameplay_duration_seconds": 2.0,
+                "gameplay_died": False,
+            }
+            if terminated
+            else {}
+        )
+        return np.array([0], dtype=np.float32), 1.0, terminated, False, info
 
 
 class A3CTests(unittest.TestCase):
@@ -129,6 +137,10 @@ class A3CTests(unittest.TestCase):
         self.assertEqual(env.reset_seeds, [100, 101])
         self.assertEqual([result["return"] for result in results], [2.0, 2.0])
         self.assertEqual([result["survived"] for result in results], [True, True])
+        self.assertEqual(
+            [result["survival_time_seconds"] for result in results],
+            [2.0, 2.0],
+        )
 
 
 if __name__ == "__main__":

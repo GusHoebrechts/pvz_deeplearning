@@ -9,14 +9,19 @@ import gymnasium as gym
 import gym_pvz
 from sb3_contrib import MaskablePPO
 from sb3_contrib.common.maskable.evaluation import evaluate_policy
-from sb3_contrib.common.maskable.callbacks import MaskableEvalCallback
 from stable_baselines3.common.callbacks import BaseCallback, CallbackList
 from stable_baselines3.common.monitor import Monitor
 from pvz.display import display_games_grid
+from evaluation_metrics import (
+    EvaluationMetricsCallback,
+    create_evaluation_metrics_file,
+)
 from training_plots import TrainingWindowMetricsCallback, save_training_plots
 from wrapper import PvzMaskWrapper
 
 TOTAL_TIMESTEPS = 1_000_000
+EVAL_FREQUENCY = 5_000
+EVAL_EPISODES = 40
 ENTROPY_COEF_START = 0.03
 ENTROPY_COEF_END = 0.005
 
@@ -256,6 +261,7 @@ def train(resume_from=None):
     model_dir = "./saved_models/"
     os.makedirs(log_dir, exist_ok=True)
     os.makedirs(model_dir, exist_ok=True)
+    evaluation_metrics_csv = create_evaluation_metrics_file("PPO")
 
     print("Initializing environment...")
     raw_env = gym.make("pvz-env-v2")
@@ -270,12 +276,14 @@ def train(resume_from=None):
 
     try:
         # Automatically save the best model during training
-        eval_callback = MaskableEvalCallback(
+        eval_callback = EvaluationMetricsCallback(
             eval_env,
+            algorithm="PPO",
+            metrics_csv=evaluation_metrics_csv,
             best_model_save_path=model_dir,
             log_path=log_dir,
-            eval_freq=5000,
-            n_eval_episodes=40,
+            eval_freq=EVAL_FREQUENCY,
+            n_eval_episodes=EVAL_EPISODES,
             deterministic=True,
             render=False
         )

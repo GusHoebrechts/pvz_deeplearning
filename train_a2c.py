@@ -2,13 +2,16 @@ import os
 
 import gymnasium as gym
 import gym_pvz
-from sb3_contrib.common.maskable.callbacks import MaskableEvalCallback
 from sb3_contrib.common.maskable.evaluation import evaluate_policy
 from sb3_contrib.common.maskable.buffers import MaskableRolloutBuffer
 from stable_baselines3.common.callbacks import BaseCallback, CallbackList
 from stable_baselines3.common.monitor import Monitor
 
 from a2c_masking import A2CMaskWrapper, MaskedA2C
+from evaluation_metrics import (
+    EvaluationMetricsCallback,
+    create_evaluation_metrics_file,
+)
 
 
 TOTAL_TIMESTEPS = 1_000_000
@@ -45,13 +48,16 @@ def main():
     eval_log_dir = os.path.join(log_dir, "evaluations")
     os.makedirs(eval_log_dir, exist_ok=True)
     os.makedirs(model_dir, exist_ok=True)
+    evaluation_metrics_csv = create_evaluation_metrics_file("A2C")
 
     env = Monitor(A2CMaskWrapper(gym.make("pvz-env-v2")))
     eval_env = Monitor(A2CMaskWrapper(gym.make("pvz-env-v2")))
 
     try:
-        eval_callback = MaskableEvalCallback(
+        eval_callback = EvaluationMetricsCallback(
             eval_env,
+            algorithm="A2C",
+            metrics_csv=evaluation_metrics_csv,
             best_model_save_path=model_dir,
             log_path=eval_log_dir,
             eval_freq=EVAL_FREQUENCY,

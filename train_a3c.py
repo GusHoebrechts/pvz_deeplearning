@@ -20,6 +20,11 @@ from a3c_model import (
     save_checkpoint,
     select_action,
 )
+from evaluation_metrics import (
+    create_evaluation_metrics_file,
+    record_evaluation_metrics,
+    save_evaluation_plots,
+)
 
 
 MAX_MINUTES = 90.0
@@ -295,15 +300,22 @@ def evaluate_model(model, episodes, seed_start):
                     env.action_masks(),
                     deterministic=True,
                 )
-                observation, reward, terminated, truncated, _ = env.step(
+                observation, reward, terminated, truncated, info = env.step(
                     action
                 )
                 episode_return += float(reward)
 
+            if "gameplay_duration_seconds" not in info:
+                raise RuntimeError(
+                    "Completed evaluation games must report their duration."
+                )
             results.append(
                 {
                     "return": episode_return,
                     "survived": bool(env.unwrapped._scene.lives > 0),
+                    "survival_time_seconds": float(
+                        info["gameplay_duration_seconds"]
+                    ),
                 }
             )
     finally:
@@ -330,6 +342,7 @@ def _record_evaluation(
     elapsed_seconds,
     timesteps,
     results,
+    metrics_csv,
     best_mean_reward,
 ):
     returns = np.asarray([result["return"] for result in results], dtype=float)
@@ -338,10 +351,23 @@ def _record_evaluation(
     )
     mean_reward = float(returns.mean())
     std_reward = float(returns.std(ddof=1)) if returns.size > 1 else 0.0
+    average_survival_seconds = float(
+        np.mean([result["survival_time_seconds"] for result in results])
+    )
+    record_evaluation_metrics(
+        metrics_csv,
+        timestep=timesteps,
+        rewards=[result["return"] for result in results],
+        survived=[result["survived"] for result in results],
+        survival_seconds=[
+            result["survival_time_seconds"] for result in results
+        ],
+    )
     print(
         f"Evaluation at {timesteps:,} steps ({elapsed_seconds / 60:.1f}m): "
         f"reward {mean_reward:.2f} +/- {std_reward:.2f}; "
-        f"survival {survival_rate:.1%}."
+        f"survival {survival_rate:.1%}; "
+        f"mean survival time {average_survival_seconds:.1f}s."
     )
     with csv_path.open("a", newline="") as handle:
         writer = csv.writer(handle)
@@ -349,9 +375,11 @@ def _record_evaluation(
             [
                 f"{elapsed_seconds:.2f}",
                 int(timesteps),
+                len(results),
                 f"{mean_reward:.4f}",
                 f"{std_reward:.4f}",
                 f"{survival_rate:.4f}",
+                f"{average_survival_seconds:.4f}",
             ]
         )
 
@@ -427,15 +455,18 @@ def train(args):
     model_dir.mkdir(parents=True, exist_ok=True)
     latest_path = model_dir / "latest_model.pt"
     csv_path = model_dir / "evaluations.csv"
+    metrics_csv = create_evaluation_metrics_file("A3C")
     with csv_path.open("w", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(
             [
                 "elapsed_seconds",
                 "timesteps",
+                "evaluation_games",
                 "mean_reward",
                 "std_reward",
                 "survival_rate",
+                "average_survival_seconds",
             ]
         )
 
@@ -510,6 +541,7 @@ def train(args):
                     eval_elapsed,
                     timesteps,
                     results,
+                    metrics_csv,
                     best_mean_reward,
                 )
                 next_evaluation = (
@@ -558,8 +590,11 @@ def train(args):
             elapsed,
             timesteps,
             final_results,
+            metrics_csv,
             best_mean_reward,
         )
+        for plot_path in save_evaluation_plots(metrics_csv, "A3C"):
+            print(f"Evaluation graph saved to: {plot_path}")
         print(
             f"A3C complete: {timesteps:,} steps in {elapsed / 60:.1f}m. "
             f"Final model saved to {model_dir / 'a3c_pvz_final.pt'} "
