@@ -10,8 +10,7 @@ from a3c_model import load_checkpoint, select_action
 
 
 ROOT_DIR = Path(__file__).resolve().parent
-MODEL_DIR = ROOT_DIR / "saved_models" / "a3c" / "tmax64_h128_seed0"
-
+MODEL_DIR = ROOT_DIR / "saved_models" / "a3c" 
 
 def resolve_model_path(model_dir, model_choice="best"):
     if model_choice not in ("best", "latest", "final"):
